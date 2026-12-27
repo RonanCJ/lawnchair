@@ -30,7 +30,21 @@ root=capture('home')
 tap(root,'Themed icon pack')
 tap(capture('picker'),'Lawnicons')
 label='Icons from supported apps'
-tap(capture('enabled'),label)
+def center(node):
+    a,b,c,d=map(int,re.findall(r'\d+',node.get('bounds')))
+    return (a+c)//2,(b+d)//2
+
+def check_pack_first(root):
+    labels=[x.get('text') for x in root.iter('node')]
+    assert labels.index('Themed icon pack') < labels.index(label),labels
+
+root=capture('app-first')
+handles=sorted([center(x) for x in root.iter('node') if x.get('content-desc')=='Drag indicator'],key=lambda xy:xy[1])
+(x1,y1),(x2,y2)=handles
+shell(f'input draganddrop {x2} {y2} {x1} {y1-25} 900')
+root=capture('enabled')
+check_pack_first(root)
+tap(root,label)
 root=capture('disabled')
 shell('am force-stop app.lawnchair.debug')
 start()
@@ -66,6 +80,8 @@ tap(switch('both'),label)
 capture('reenabled')
 drawer('app')
 for name,checked,enabled in [('home','true','false'),('enabled','true','true'),('disabled','false','true'),('restart','false','true'),('enforce','false','false'),('restored','false','true'),('reenabled','true','true')]:
+    if name != 'home' and name != 'enforce':
+        check_pack_first(ET.parse('evidence/'+name+'.xml'))
     switchNode=next(x for x in ET.parse('evidence/'+name+'.xml').iter('node') if x.get('checkable')=='true')
     assert (switchNode.get('checked'),switchNode.get('enabled'))==(checked,enabled),name
 
@@ -75,3 +91,14 @@ capture('homeOnly-enabled')
 tap(switch('home-enabled'), label)
 shell('input keyevent KEYCODE_HOME')
 capture('homeOnly-disabled')
+
+shell('cmd uimode night yes')
+time.sleep(3)
+capture('dark-disabled')
+tap(switch('dark-settings'),label)
+shell('input keyevent KEYCODE_HOME')
+capture('dark-enabled')
+shell('cmd uimode night no')
+time.sleep(3)
+capture('light-enabled')
+check_pack_first(switch('final'))

@@ -6,10 +6,41 @@ permissions:
   contents: read
   actions: read
 jobs:
+  build:
+    if: github.repository == 'RonanCJ/lawnchair'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Compile and check
+        run: ./gradlew --no-scan --max-workers=3 assembleLawnWithQuickstepGithubDebug assembleLawnWithQuickstepGithubDebugAndroidTest spotlessCheck
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test-build
+          path: build/outputs/apk/**/*.apk
+          retention-days: 7
   emulator:
     if: github.repository == 'RonanCJ/lawnchair'
     runs-on: ubuntu-latest
-    timeout-minutes: 16
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: '36.1', release: '16', tag: 'google_apis' }
+          - { api: '33', release: '13', tag: 'default' }
+    env:
+      API: ${{ matrix.api }}
+      RELEASE: ${{ matrix.release }}
+      TAG: ${{ matrix.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -18,18 +49,18 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: Start Android 16 QPR2
+      - name: Start Android API ${{ matrix.api }}
         run: |
           mkdir -p evidence
           tools=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)
           export PATH="$(dirname "$tools"):$ANDROID_HOME/platform-tools:$PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          sdkmanager 'system-images;android-36.1;google_apis;x86_64' 'emulator' 'build-tools;37.0.0' 'platforms;android-37.2'
+          sdkmanager "system-images;android-$API;$TAG;x86_64" 'emulator' 'build-tools;37.0.0' 'platforms;android-37.2'
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
           mkdir -p "$ANDROID_AVD_HOME/lc.avd"
           echo "path=$ANDROID_AVD_HOME/lc.avd" > "$ANDROID_AVD_HOME/lc.ini"
-          echo "target=android-36.1" >> "$ANDROID_AVD_HOME/lc.ini"
-          cat > "$ANDROID_AVD_HOME/lc.avd/config.ini" <<'AVD'
+          echo "target=android-$API" >> "$ANDROID_AVD_HOME/lc.ini"
+          cat > "$ANDROID_AVD_HOME/lc.avd/config.ini" <<AVD
           AvdId=lc
           abi.type=x86_64
           hw.cpu.arch=x86_64
@@ -41,9 +72,9 @@ jobs:
           hw.lcd.height=2280
           hw.lcd.density=360
           hw.keyboard=yes
-          image.sysdir.1=system-images/android-36.1/google_apis/x86_64/
+          image.sysdir.1=system-images/android-$API/$TAG/x86_64/
           disk.dataPartition.size=3G
-          tag.id=google_apis
+          tag.id=$TAG
           AVD
           "$ANDROID_HOME/emulator/emulator" -list-avds
           adb start-server
@@ -57,8 +88,8 @@ jobs:
           for prop in ro.build.version.release ro.build.version.sdk ro.build.version.sdk_minor ro.build.id ro.build.version.incremental ro.build.fingerprint; do
             echo "$prop=$(adb shell getprop "$prop")"
           done | tee evidence/android.txt
-          grep -qx 'ro.build.version.release=16' evidence/android.txt
-          grep -qx 'ro.build.version.sdk=36' evidence/android.txt
+          grep -qx "ro.build.version.release=$RELEASE" evidence/android.txt
+          grep -qx "ro.build.version.sdk=${API%%.*}" evidence/android.txt
           adb shell input keyevent 82
           adb shell 'settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0'
           adb shell wm density 360
@@ -75,8 +106,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for attempt in {1..25}; do
-            if gh run download 52041756372 -n test-build -D apks; then break; fi
+          for attempt in {1..64}; do
+            if gh run download "$GITHUB_RUN_ID" -n test-build -D apks; then break; fi
             sleep 15
           done
           find apks -name '*.apk'
@@ -94,5 +125,5 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: emulator
+          name: emulator-${{ matrix.release }}
           path: evidence/

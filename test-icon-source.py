@@ -25,8 +25,11 @@ if not any(x.get('text')=='Home screen' for x in root.iter('node')):
     tap(root,'General')
     tap(capture('general'),'Themed icons')
     root=capture('initial2')
+assert not any(x.get('text')=='Icons from supported apps' for x in root.iter('node')), 'Theming preference was not restored'
 tap(root,'Home screen')
-tap(capture('before-select'), 'Themed icon pack')
+before=capture('before-select')
+assert sum(x.get('text') == 'Off' for x in before.iter('node')) == 2, 'Pack preference was not restored'
+tap(before, 'Themed icon pack')
 tap(capture('initial-picker'), 'Off')
 root=capture('home')
 assert sum(x.get('text') == 'Off' for x in root.iter('node')) == 2

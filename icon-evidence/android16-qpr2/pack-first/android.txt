@@ -1,0 +1,7 @@
+ro.build.version.release=16
+ro.build.version.sdk=36
+ro.build.version.sdk_minor=
+ro.build.id=BE4B.251210.005
+ro.build.version.incremental=14574095
+ro.build.fingerprint=google/sdk_gphone64_x86_64/emu64xa:16/BE4B.251210.005/14574095:userdebug/dev-keys
+INFO         | Found systemPath /usr/local/lib/android/sdk/system-images/android-36.1/google_apis/x86_64/

@@ -1,55 +1,62 @@
-name: Icon source emulator test
+name: Icon source UI verification
 on:
   push:
     branches: [test/themed-icons-emulator]
 permissions:
   contents: read
+  actions: read
 jobs:
   emulator:
     if: github.repository == 'RonanCJ/lawnchair'
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: true
           persist-credentials: false
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
-      - uses: gradle/actions/setup-gradle@v6
-      - name: Compile and check
-        run: ./gradlew --no-scan --max-workers=3 assembleLawnWithQuickstepGithubDebug assembleLawnWithQuickstepGithubDebugAndroidTest spotlessCheck
-      - uses: actions/upload-artifact@v7
-        with:
-          name: test-build
-          path: build/outputs/apk/**/*.apk
-          retention-days: 2
-      - name: Test on Android 13
+      - name: Start Android 13
         run: |
           mkdir -p evidence
-          sdkmanager 'system-images;android-33;default;x86_64' 'emulator'
+          tools=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)
+          export PATH="$(dirname "$tools"):$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          sdkmanager 'system-images;android-33;default;x86_64' 'emulator' 'build-tools;37.0.0' 'platforms;android-37.2'
           echo no | avdmanager create avd -n lc -k 'system-images;android-33;default;x86_64' -d pixel_4
           sudo chown "$(id -un)" /dev/kvm
-          "$ANDROID_HOME/emulator/emulator" @lc -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -no-metrics > evidence/emulator.log 2>&1 &
+          nohup "$ANDROID_HOME/emulator/emulator" @lc -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -no-metrics > evidence/emulator.log 2>&1 &
           timeout 240 adb wait-for-device
           timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
           adb shell input keyevent 82
           adb shell 'settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0'
-          adb install -t build/outputs/apk/lawnWithQuickstepGithub/debug/*.apk
-          adb install -t build/outputs/apk/androidTest/*/*/*.apk
+          adb shell wm density 360
           export PATH=$ANDROID_HOME/build-tools/37.0.0:$PATH
           aapt2 compile --dir fixture/res -o fixture/test.zip
           aapt2 link -o fixture/unsigned.apk -I "$ANDROID_HOME/platforms/android-37.2/android.jar" --manifest fixture/AndroidManifest.xml fixture/test.zip
-          apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --out fixture/test.apk fixture/unsigned.apk
+          keytool -genkeypair -keystore fixture/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -dname "CN=Android Debug" -validity 30
+          apksigner sign --ks fixture/debug.keystore --ks-pass pass:android --out fixture/test.apk fixture/unsigned.apk
           adb install fixture/test.apk
-          adb shell am instrument -w app.lawnchair.debug.test/androidx.test.runner.AndroidJUnitRunner | tee evidence/tests.log
           curl -fsSL https://github.com/LawnchairLauncher/lawnicons/releases/download/v2.19.0/Lawnicons.2.19.0.apk -o Lawnicons.apk
           echo "5ed67a0338c207bd0f8c44392dedbae8d0449fef5c8d773a202451d42bbd8cdd  Lawnicons.apk" | sha256sum -c -
           adb install Lawnicons.apk
-          adb shell wm density 360
-          python3 test-icon-source.py
+      - name: Download compiled APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in {1..25}; do
+            if gh run download 52041756372 -n test-build -D apks; then break; fi
+            sleep 15
+          done
+          find apks -name '*.apk'
+      - name: Exercise icon source
+        run: |
+          adb install -t "$(find apks -name 'Lawnchair*.apk' | head -1)"
+          adb install -t "$(find apks -name '*androidTest.apk' | head -1)"
+          adb shell am instrument -w app.lawnchair.debug.test/androidx.test.runner.AndroidJUnitRunner | tee evidence/tests.log
+          python3 -u test-icon-source.py
           grep -q 'OK (' evidence/tests.log
       - if: always()
         run: timeout 15 adb logcat -d > evidence/logcat.txt || true

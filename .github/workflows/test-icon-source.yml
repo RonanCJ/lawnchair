@@ -21,12 +21,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Compile and check
         run: ./gradlew --no-scan --max-workers=3 assembleLawnWithQuickstepGithubDebug assembleLawnWithQuickstepGithubDebugAndroidTest spotlessCheck
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test-build
+          path: build/outputs/apk/**/*.apk
+          retention-days: 2
       - name: Test on Android 13
         run: |
           mkdir -p evidence
           sdkmanager 'system-images;android-33;default;x86_64' 'emulator'
           echo no | avdmanager create avd -n lc -k 'system-images;android-33;default;x86_64' -d pixel_4
-          sudo setfacl -m u:"$(id -un)":rw /dev/kvm
+          sudo chown "$(id -un)" /dev/kvm
           "$ANDROID_HOME/emulator/emulator" @lc -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -no-metrics > evidence/emulator.log 2>&1 &
           timeout 240 adb wait-for-device
           timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
@@ -34,10 +39,16 @@ jobs:
           adb shell 'settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0'
           adb install -t build/outputs/apk/lawnWithQuickstepGithub/debug/*.apk
           adb install -t build/outputs/apk/androidTest/*/*/*.apk
+          export PATH=$ANDROID_HOME/build-tools/37.0.0:$PATH
+          aapt2 compile --dir fixture/res -o fixture/test.zip
+          aapt2 link -o fixture/unsigned.apk -I "$ANDROID_HOME/platforms/android-37.2/android.jar" --manifest fixture/AndroidManifest.xml fixture/test.zip
+          apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --out fixture/test.apk fixture/unsigned.apk
+          adb install fixture/test.apk
           adb shell am instrument -w app.lawnchair.debug.test/androidx.test.runner.AndroidJUnitRunner | tee evidence/tests.log
           curl -fsSL https://github.com/LawnchairLauncher/lawnicons/releases/download/v2.19.0/Lawnicons.2.19.0.apk -o Lawnicons.apk
           echo "5ed67a0338c207bd0f8c44392dedbae8d0449fef5c8d773a202451d42bbd8cdd  Lawnicons.apk" | sha256sum -c -
           adb install Lawnicons.apk
+          adb shell wm density 360
           python3 test-icon-source.py
           grep -q 'OK (' evidence/tests.log
       - if: always()

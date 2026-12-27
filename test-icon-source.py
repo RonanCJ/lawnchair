@@ -26,7 +26,10 @@ if not any(x.get('text')=='Home screen' for x in root.iter('node')):
     tap(capture('general'),'Themed icons')
     root=capture('initial2')
 tap(root,'Home screen')
+tap(capture('before-select'), 'Themed icon pack')
+tap(capture('initial-picker'), 'Off')
 root=capture('home')
+assert sum(x.get('text') == 'Off' for x in root.iter('node')) == 2
 tap(root,'Themed icon pack')
 tap(capture('picker'),'Lawnicons')
 label='Icons from supported apps'

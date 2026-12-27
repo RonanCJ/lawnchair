@@ -119,7 +119,7 @@ jobs:
           python3 -u test-icon-source.py
           java -Djava.awt.headless=true CheckIcon.java evidence/{homeOnly-drawer,pack-drawer,app-drawer,homeOnly-disabled,homeOnly-enabled,dark-disabled,dark-enabled,light-enabled} > evidence/pixels.txt
           cat evidence/pixels.txt
-          grep -q 'OK (6 tests)' evidence/tests.log
+          grep -q 'OK (8 tests)' evidence/tests.log
       - if: always()
         run: timeout 15 adb logcat -d > evidence/logcat.txt || true
       - if: always()

@@ -6,10 +6,10 @@ def shell(cmd):
     return adb('shell',cmd).decode()
 def capture(name):
     time.sleep(2)
-    Path('evidence/'+name+'.png').write_bytes(adb('exec-out','screencap','-p'))
     shell("uiautomator dump /sdcard/window.xml")
     data=adb('exec-out','cat','/sdcard/window.xml')
     Path('evidence/'+name+'.xml').write_bytes(data)
+    Path('evidence/'+name+'.png').write_bytes(adb('exec-out','screencap','-p'))
     root=ET.fromstring(data)
     print(name,[x.get('text') for x in root.iter('node') if x.get('text')])
     return root
@@ -67,12 +67,22 @@ def switch(name):
     return capture(name)
 
 shell('cmd package set-home-activity app.lawnchair.debug/app.lawnchair.LawnchairLauncher')
-apps=drawer('homeOnly')
-fixture=next(x for x in apps.iter('node') if x.get('text','').startswith('App icon'))
-a,b,c,d=map(int,re.findall(r'\d+',fixture.get('bounds')))
-shell(f'input draganddrop {(a+c)//2} {(b+d)//2} 540 1170 1600')
-shell('input keyevent KEYCODE_HOME')
-capture('homeOnly-pinned')
+def app_node(root):
+    return next((x for x in root.iter('node') if x.get('text','').startswith('App icon')),None)
+for attempt in range(3):
+    drawer('homeOnly')
+    time.sleep(3)
+    apps=capture('homeOnly-drawer')
+    if app_node(apps) is None:
+        continue
+    x,y=center(app_node(apps))
+    shell(f'input draganddrop {x} {y} 540 1170 1600')
+    time.sleep(2)
+    shell('input keyevent KEYCODE_HOME')
+    if app_node(capture('homeOnly-pinned')) is not None:
+        break
+else:
+    raise AssertionError('Test shortcut missing on home screen')
 tap(switch('homeOnly-state'), 'Home screen and app drawer')
 capture('pack-state')
 drawer('pack')

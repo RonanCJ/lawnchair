@@ -86,6 +86,8 @@ jobs:
           adb install -t "$(find apks -name '*androidTest.apk' | head -1)"
           adb shell am instrument -w app.lawnchair.debug.test/androidx.test.runner.AndroidJUnitRunner | tee evidence/tests.log
           python3 -u test-icon-source.py
+          java -Djava.awt.headless=true CheckIcon.java evidence/{homeOnly-drawer,pack-drawer,app-drawer,homeOnly-disabled,homeOnly-enabled,dark-disabled,dark-enabled,light-enabled} > evidence/pixels.txt
+          cat evidence/pixels.txt
           grep -q 'OK (6 tests)' evidence/tests.log
       - if: always()
         run: timeout 15 adb logcat -d > evidence/logcat.txt || true

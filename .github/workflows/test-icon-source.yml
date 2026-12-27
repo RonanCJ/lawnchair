@@ -25,10 +25,34 @@ jobs:
           export PATH="$(dirname "$tools"):$ANDROID_HOME/platform-tools:$PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           sdkmanager 'system-images;android-33;default;x86_64' 'emulator' 'build-tools;37.0.0' 'platforms;android-37.2'
-          echo no | avdmanager create avd -n lc -k 'system-images;android-33;default;x86_64' -d pixel_4
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME/lc.avd"
+          echo "path=$ANDROID_AVD_HOME/lc.avd" > "$ANDROID_AVD_HOME/lc.ini"
+          echo "target=android-33" >> "$ANDROID_AVD_HOME/lc.ini"
+          cat > "$ANDROID_AVD_HOME/lc.avd/config.ini" <<'AVD'
+          AvdId=lc
+          abi.type=x86_64
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.ramSize=3072
+          hw.gpu.enabled=yes
+          hw.gpu.mode=swiftshader
+          hw.lcd.width=1080
+          hw.lcd.height=2280
+          hw.lcd.density=360
+          hw.keyboard=yes
+          image.sysdir.1=system-images/android-33/default/x86_64/
+          disk.dataPartition.size=3G
+          tag.id=default
+          AVD
+          "$ANDROID_HOME/emulator/emulator" -list-avds
+          adb start-server
           sudo chown "$(id -un)" /dev/kvm
           nohup "$ANDROID_HOME/emulator/emulator" @lc -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -no-metrics > evidence/emulator.log 2>&1 &
-          timeout 240 adb wait-for-device
+          pid=$!
+          sleep 5
+          kill -0 $pid || { cat evidence/emulator.log; exit 1; }
+          timeout 110 adb wait-for-device
           timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
           adb shell input keyevent 82
           adb shell 'settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0'

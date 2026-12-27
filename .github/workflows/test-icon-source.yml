@@ -115,11 +115,33 @@ jobs:
         run: |
           adb install -t "$(find apks -name 'Lawnchair*.apk' | head -1)"
           adb install -t "$(find apks -name '*androidTest.apk' | head -1)"
-          adb shell am instrument -w app.lawnchair.debug.test/androidx.test.runner.AndroidJUnitRunner | tee evidence/tests.log
+          adb shell am instrument -w -e notClass app.lawnchair.icons.ThemedPackOnlyTest#workProfileOnlyClockKeepsLiveHandsWithoutTheAppTheme app.lawnchair.debug.test/androidx.test.runner.AndroidJUnitRunner | tee evidence/tests.log
           python3 -u test-icon-source.py
           java -Djava.awt.headless=true CheckIcon.java evidence/{homeOnly-drawer,pack-drawer,app-drawer,homeOnly-disabled,homeOnly-enabled,dark-disabled,dark-enabled,light-enabled} > evidence/pixels.txt
           cat evidence/pixels.txt
-          grep -q 'OK (8 tests)' evidence/tests.log
+          grep -q 'OK (9 tests)' evidence/tests.log
+      - name: Verify work-profile-only clock on a disposable Google APIs emulator
+        if: always() && matrix.release == '16'
+        run: |
+          set -eo pipefail
+          exec > >(tee evidence/work-profile.log) 2>&1
+          clock=com.google.android.deskclock
+          adb shell cmd package set-home-activity --user 0 app.lawnchair.debug/app.lawnchair.LawnchairLauncher
+          result=$(adb shell pm create-user --profileOf 0 --managed Work)
+          echo "$result"
+          profile=$(echo "$result" | sed -n 's/.*user id \([0-9]*\).*/\1/p')
+          test "$profile" -gt 0
+          adb shell pm install-existing --user "$profile" "$clock"
+          adb shell am start-user -w "$profile"
+          adb shell pm uninstall --user 0 "$clock"
+          adb shell pm list users
+          adb shell pm list packages --user 0 "$clock" > evidence/personal.txt
+          test ! -s evidence/personal.txt
+          adb shell pm list packages --user "$profile" "$clock" | grep -F "package:$clock"
+          adb shell cmd role get-role-holders --user 0 android.app.role.HOME || true
+          sleep 5
+          adb shell am instrument -w -e workClockOnly true -e class app.lawnchair.icons.ThemedPackOnlyTest#workProfileOnlyClockKeepsLiveHandsWithoutTheAppTheme app.lawnchair.debug.test/androidx.test.runner.AndroidJUnitRunner | tee evidence/work-test.log
+          grep -q 'OK (1 test)' evidence/work-test.log
       - if: always()
         run: timeout 15 adb logcat -d > evidence/logcat.txt || true
       - if: always()

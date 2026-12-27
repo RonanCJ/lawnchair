@@ -1,0 +1,49 @@
+name: Icon source emulator test
+on:
+  push:
+    branches: [test/themed-icons-emulator]
+permissions:
+  contents: read
+jobs:
+  emulator:
+    if: github.repository == 'RonanCJ/lawnchair'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Compile and check
+        run: ./gradlew --no-scan --max-workers=3 assembleLawnWithQuickstepGithubDebug assembleLawnWithQuickstepGithubDebugAndroidTest spotlessCheck
+      - name: Test on Android 13
+        run: |
+          mkdir -p evidence
+          sdkmanager 'system-images;android-33;default;x86_64' 'emulator'
+          echo no | avdmanager create avd -n lc -k 'system-images;android-33;default;x86_64' -d pixel_4
+          sudo setfacl -m u:"$(id -un)":rw /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" @lc -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -no-metrics > evidence/emulator.log 2>&1 &
+          timeout 240 adb wait-for-device
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          adb shell 'settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0'
+          adb install -t build/outputs/apk/lawnWithQuickstepGithub/debug/*.apk
+          adb install -t build/outputs/apk/androidTest/*/*/*.apk
+          adb shell am instrument -w app.lawnchair.debug.test/androidx.test.runner.AndroidJUnitRunner | tee evidence/tests.log
+          curl -fsSL https://github.com/LawnchairLauncher/lawnicons/releases/download/v2.19.0/Lawnicons.2.19.0.apk -o Lawnicons.apk
+          echo "5ed67a0338c207bd0f8c44392dedbae8d0449fef5c8d773a202451d42bbd8cdd  Lawnicons.apk" | sha256sum -c -
+          adb install Lawnicons.apk
+          python3 test-icon-source.py
+          grep -q 'OK (' evidence/tests.log
+      - if: always()
+        run: timeout 15 adb logcat -d > evidence/logcat.txt || true
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: emulator
+          path: evidence/

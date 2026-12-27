@@ -18,17 +18,17 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: Start Android 13
+      - name: Start Android 16 QPR2
         run: |
           mkdir -p evidence
           tools=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)
           export PATH="$(dirname "$tools"):$ANDROID_HOME/platform-tools:$PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          sdkmanager 'system-images;android-33;default;x86_64' 'emulator' 'build-tools;37.0.0' 'platforms;android-37.2'
+          sdkmanager 'system-images;android-36.1;google_apis;x86_64' 'emulator' 'build-tools;37.0.0' 'platforms;android-37.2'
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
           mkdir -p "$ANDROID_AVD_HOME/lc.avd"
           echo "path=$ANDROID_AVD_HOME/lc.avd" > "$ANDROID_AVD_HOME/lc.ini"
-          echo "target=android-33" >> "$ANDROID_AVD_HOME/lc.ini"
+          echo "target=android-36.1" >> "$ANDROID_AVD_HOME/lc.ini"
           cat > "$ANDROID_AVD_HOME/lc.avd/config.ini" <<'AVD'
           AvdId=lc
           abi.type=x86_64
@@ -41,9 +41,9 @@ jobs:
           hw.lcd.height=2280
           hw.lcd.density=360
           hw.keyboard=yes
-          image.sysdir.1=system-images/android-33/default/x86_64/
+          image.sysdir.1=system-images/android-36.1/google_apis/x86_64/
           disk.dataPartition.size=3G
-          tag.id=default
+          tag.id=google_apis
           AVD
           "$ANDROID_HOME/emulator/emulator" -list-avds
           adb start-server
@@ -54,6 +54,11 @@ jobs:
           kill -0 $pid || { cat evidence/emulator.log; exit 1; }
           timeout 110 adb wait-for-device
           timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          for prop in ro.build.version.release ro.build.version.sdk ro.build.version.sdk_minor ro.build.id ro.build.version.incremental ro.build.fingerprint; do
+            echo "$prop=$(adb shell getprop "$prop")"
+          done | tee evidence/android.txt
+          grep -qx 'ro.build.version.release=16' evidence/android.txt
+          grep -qx 'ro.build.version.sdk=36' evidence/android.txt
           adb shell input keyevent 82
           adb shell 'settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0'
           adb shell wm density 360
@@ -81,7 +86,7 @@ jobs:
           adb install -t "$(find apks -name '*androidTest.apk' | head -1)"
           adb shell am instrument -w app.lawnchair.debug.test/androidx.test.runner.AndroidJUnitRunner | tee evidence/tests.log
           python3 -u test-icon-source.py
-          grep -q 'OK (' evidence/tests.log
+          grep -q 'OK (6 tests)' evidence/tests.log
       - if: always()
         run: timeout 15 adb logcat -d > evidence/logcat.txt || true
       - if: always()

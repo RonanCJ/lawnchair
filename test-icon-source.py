@@ -45,15 +45,20 @@ def drawer(name):
         shell('am start -W -a android.intent.action.ALL_APPS -f 0x10200000 -n app.lawnchair.debug/app.lawnchair.LawnchairLauncher')
         root=capture(name+'-drawer')
         if any(x.get('text','').startswith('App icon') for x in root.iter('node')):
-            return
-    print('Fixture not visible in',name)
+            return root
+    raise AssertionError('Fixture not visible in '+name)
 
 def switch(name):
     start()
     return capture(name)
 
 shell('cmd package set-home-activity app.lawnchair.debug/app.lawnchair.LawnchairLauncher')
-drawer('homeOnly')
+apps=drawer('homeOnly')
+fixture=next(x for x in apps.iter('node') if x.get('text','').startswith('App icon'))
+a,b,c,d=map(int,re.findall(r'\d+',fixture.get('bounds')))
+shell(f'input draganddrop {(a+c)//2} {(b+d)//2} 540 1170 1600')
+shell('input keyevent KEYCODE_HOME')
+capture('homeOnly-pinned')
 tap(switch('homeOnly-state'), 'Home screen and app drawer')
 capture('pack-state')
 drawer('pack')
@@ -63,3 +68,10 @@ drawer('app')
 for name,checked,enabled in [('home','true','false'),('enabled','true','true'),('disabled','false','true'),('restart','false','true'),('enforce','false','false'),('restored','false','true'),('reenabled','true','true')]:
     switchNode=next(x for x in ET.parse('evidence/'+name+'.xml').iter('node') if x.get('checkable')=='true')
     assert (switchNode.get('checked'),switchNode.get('enabled'))==(checked,enabled),name
+
+tap(switch('both-enabled'), 'Home screen')
+shell('input keyevent KEYCODE_HOME')
+capture('homeOnly-enabled')
+tap(switch('home-enabled'), label)
+shell('input keyevent KEYCODE_HOME')
+capture('homeOnly-disabled')

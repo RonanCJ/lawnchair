@@ -38,15 +38,28 @@ root=capture('restart')
 tap(root,'Enforce themed icons')
 tap(capture('enforce'),'Enforce themed icons')
 root=capture('restored')
-tap(root, 'Home screen and app drawer')
 def drawer(name):
-    shell('cmd package set-home-activity app.lawnchair.debug/app.lawnchair.LawnchairLauncher')
     shell('input keyevent KEYCODE_HOME')
     capture(name+'-home')
-    shell('input swipe 540 1640 540 300 350')
-    capture(name+'-drawer')
+    for retry in range(3):
+        shell('am start -W -a android.intent.action.ALL_APPS -f 0x10200000 -n app.lawnchair.debug/app.lawnchair.LawnchairLauncher')
+        root=capture(name+'-drawer')
+        if any(x.get('text','').startswith('App icon') for x in root.iter('node')):
+            return
+    print('Fixture not visible in',name)
+
+def switch(name):
+    start()
+    return capture(name)
+
+shell('cmd package set-home-activity app.lawnchair.debug/app.lawnchair.LawnchairLauncher')
+drawer('homeOnly')
+tap(switch('homeOnly-state'), 'Home screen and app drawer')
+capture('pack-state')
 drawer('pack')
-start()
-tap(capture('both'),label)
+tap(switch('both'),label)
 capture('reenabled')
 drawer('app')
+for name,checked,enabled in [('home','true','false'),('enabled','true','true'),('disabled','false','true'),('restart','false','true'),('enforce','false','false'),('restored','false','true'),('reenabled','true','true')]:
+    switchNode=next(x for x in ET.parse('evidence/'+name+'.xml').iter('node') if x.get('checkable')=='true')
+    assert (switchNode.get('checked'),switchNode.get('enabled'))==(checked,enabled),name
